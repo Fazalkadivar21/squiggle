@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squiggle: voice typing for Linux</title>
+<meta name="description" content="Tap a key, talk, and the words are where your cursor is. Runs on your own computer, free and open source.">
+<meta property="og:title" content="Squiggle: voice typing for Linux">
+<meta property="og:description" content="Tap a key, talk, and the words are where your cursor is. No cloud, no account.">
+<meta property="og:image" content="https://fazalkadivar21.github.io/squiggle/og.png">
+<meta property="og:url" content="https://fazalkadivar21.github.io/squiggle/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap bar">
+    <a class="mark" href="#top" id="top"><svg viewBox="-4 -3 52 26" aria-hidden="true"><path data-mark /></svg>Squiggle</a>
+    <a class="ghost" href="https://github.com/Fazalkadivar21/squiggle">Source on GitHub</a>
+  </div>
+  <div class="wrap">
+    <h1>Tap <button class="key" id="key" aria-describedby="hint"><span>Right Ctrl</span></button> and&nbsp;talk.</h1>
+    <p class="sub" id="hint">Voice typing for Linux that runs on your own computer. Go on, press the key.</p>
+  </div>
+  <svg class="line" id="line" viewBox="0 -10 1600 220" preserveAspectRatio="none" aria-hidden="true"><path /></svg>
+  <div class="wrap">
+    <div class="note" role="status"><p id="typed">The words land where your cursor is.</p><i class="caret" aria-hidden="true"></i></div>
+    <div class="cta"><a class="btn" href="#install">Install it</a><span>Free, open source, no account.</span></div>
+  </div>
+</header>
+
+<main>
+  <section class="wrap film">
+    <h2>Fifteen seconds of it</h2>
+    <video controls playsinline preload="none" poster="poster.jpg" width="1920" height="1080" src="demo.mp4"></video>
+  </section>
+
+  <section class="mine">
+    <div class="wrap">
+      <div>
+        <h2>What does yours look like?</h2>
+        <p>The app draws your voice while you talk. Quiet is a flat line, loud is loops. Every dictation keeps its own squiggle in the history.</p>
+        <p class="row"><button class="btn" id="rec">Draw my voice</button><button class="btn plain" id="save" hidden>Save as picture</button></p>
+        <p class="small" id="recnote">Uses your microphone for five seconds. The sound stays in this page.</p>
+      </div>
+      <canvas id="canvas" width="1200" height="760" role="img" aria-label="Your voice, drawn as a line of loops"></canvas>
+    </div>
+  </section>
+
+  <section class="wrap how">
+    <h2>Done before you stop</h2>
+    <p class="lead">Squiggle writes while you talk, one piece at a time. Each piece hears the last few seconds of the one before, so no word gets cut in half. Pause for a moment, tap, and the text is already there.</p>
+    <figure>
+      <svg viewBox="0 0 1000 250" role="img" aria-label="A line of speech, covered by three pieces that overlap">
+        <path class="voice" data-voice />
+        <g class="piece"><rect x="14" y="26" width="372" height="150" rx="26"/><text x="38" y="216">first 5 seconds</text></g>
+        <g class="piece"><rect x="262" y="38" width="430" height="126" rx="26"/><text x="410" y="216">hears a bit again, then goes on</text></g>
+        <g class="piece"><rect x="566" y="26" width="420" height="150" rx="26"/><text x="760" y="216">the rest, at your pause</text></g>
+      </svg>
+    </figure>
+  </section>
+
+  <section class="wrap facts">
+    <div><h3>It learns your words</h3><p>Add names and jargon to the dictionary. Fix the ones it keeps getting wrong once, and they stay fixed.</p></div>
+    <div><h3>Say little, write a lot</h3><p>Make "my address" type your whole address. Snippets work alone or in the middle of a sentence.</p></div>
+    <div><h3>Your voice stays home</h3><p>After one 730 MB model download it works offline. Audio is never saved, and the text history is a file on your disk.</p></div>
+    <div><h3>English first</h3><p>English runs on NVIDIA's Parakeet. About 75 other languages run on tinyasr, a much smaller model that makes more mistakes.</p></div>
+  </section>
+
+  <section class="install" id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p>There is no package yet, so you build it. On Arch:</p>
+      <div class="code"><button class="copy" data-copy>Copy</button><pre><code>sudo pacman -S --needed rust cmake base-devel webkit2gtk-4.1 \
+  gtk-layer-shell pipewire-audio wl-clipboard wtype
+git clone https://github.com/Fazalkadivar21/squiggle
+cd squiggle &amp;&amp; ./install.sh</code></pre></div>
+      <p>You also need <a href="https://bun.sh">Bun</a>. Squiggle wants Wayland, and so far it has only been used on Arch with Hyprland. If you try it somewhere else, <a href="https://github.com/Fazalkadivar21/squiggle/issues">tell me how it went</a>.</p>
+      <p>To see its key, Squiggle has to be in the <code>input</code> group, which lets every program you run read the keyboard. The <a href="https://github.com/Fazalkadivar21/squiggle#installing">readme</a> explains that, and how to do without.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Squiggle started as a fork of <a href="https://github.com/cjpais/Handy">Handy</a>, which is more mature and also runs on macOS and Windows. It uses <a href="https://huggingface.co/nvidia/parakeet-unified-en-0.6b">Parakeet</a> and <a href="https://github.com/dkaraush/tinyasr">tinyasr</a>.</p>
+  <p>MIT licensed. Made by <a href="https://github.com/Fazalkadivar21">Fazal Kadivar</a>.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
