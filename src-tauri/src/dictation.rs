@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 const MAX: Duration = Duration::from_secs(600);
 /// Audio still taken after a stop in mid-word, so the last one isn't clipped.
 const TAIL: Duration = Duration::from_millis(150);
-/// Shortcuts that use the dictation key end sooner than this and show nothing.
-const SHOW_AFTER: Duration = Duration::from_millis(100);
+/// Until a tap is released or a hold is this long, it may be a shortcut that uses the dictation key: show nothing.
+const SHOW_AFTER: Duration = crate::hotkey::TAP;
 /// The model leaves memory after this long unused; it loads again in ~0.2 s, while you speak.
 const UNLOAD: Duration = Duration::from_secs(300);
 
@@ -156,7 +156,9 @@ impl Dictation {
         std::thread::scope(|scope| {
             // on screen while the model loads, which can take a second when it isn't in the disk cache
             scope.spawn(|| {
-                std::thread::sleep(SHOW_AFTER.saturating_sub(began.elapsed()));
+                while self.mode() == Mode::Hold && began.elapsed() < SHOW_AFTER {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 match self.mode() {
                     Mode::Hold => sh.pill.show(pill::State::Hold),
                     Mode::HandsFree => sh.pill.show(pill::State::HandsFree),

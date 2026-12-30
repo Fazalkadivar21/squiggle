@@ -2,7 +2,8 @@
 //! of a lone modifier. Needs read access to /dev/input (the `input` group). Only the dictation key, Escape and
 //! which modifiers are down are looked at; no other key is stored or logged.
 //!
-//! Tap: hands-free, until the next press. Hold: dictate until release. Escape: cancel.
+//! Tap: hands-free, until the next tap. Hold: dictate until release. Escape: cancel.
+//! The key as part of a shortcut (Ctrl+C, Shift+Ctrl+,) does none of these.
 
 use crate::dictation::{Dictation, Mode};
 use evdev::{Device, EventSummary, KeyCode};
@@ -14,9 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A shorter press is a tap.
-const TAP: Duration = Duration::from_millis(300);
-/// Another key this soon after a modifier: a normal shortcut (Ctrl+C), not dictation.
-const CHORD: Duration = Duration::from_millis(600);
+pub const TAP: Duration = Duration::from_millis(300);
 
 const MODIFIERS: [KeyCode; 8] = [
     KeyCode::KEY_LEFTCTRL, KeyCode::KEY_RIGHTCTRL, KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_RIGHTSHIFT,
@@ -83,6 +82,11 @@ impl Hotkey {
         code
     }
 
+    /// Whether a modifier other than the dictation key is down.
+    fn others_down(&self, hotkey: u16) -> bool {
+        MODIFIERS.iter().enumerate().any(|(i, m)| m.code() != hotkey && self.down.load(Ordering::Relaxed) & (1 << i) != 0)
+    }
+
     fn open_new(self: &Arc<Self>, tx: &Sender<Key>) {
         let Ok(dir) = std::fs::read_dir("/dev/input") else { return };
         for path in dir.flatten().map(|e| e.path()) {
@@ -127,7 +131,8 @@ impl Hotkey {
                     continue;
                 }
             }
-            match fsm.step(k.code, k.down, self.code.load(Ordering::Relaxed), d.mode(), Instant::now()) {
+            let hotkey = self.code.load(Ordering::Relaxed);
+            match fsm.step(k.code, k.down, hotkey, self.others_down(hotkey), d.mode(), Instant::now()) {
                 Some(Do::Start) => d.start(false),
                 Some(Do::HandsFree) => d.lock(),
                 Some(Do::Stop) => d.stop(),
@@ -151,6 +156,8 @@ enum Press {
     #[default]
     None,
     Held(Instant),
+    /// Down while hands-free: its release finishes, unless this turns out to be a shortcut.
+    Finishing,
     /// Down, but its release means nothing.
     Ignored,
 }
@@ -161,15 +168,17 @@ struct Fsm {
 }
 
 impl Fsm {
-    fn step(&mut self, code: u16, down: bool, hotkey: u16, mode: Mode, now: Instant) -> Option<Do> {
+    /// `others`: another modifier is down.
+    fn step(&mut self, code: u16, down: bool, hotkey: u16, others: bool, mode: Mode, now: Instant) -> Option<Do> {
         let live = matches!(mode, Mode::Hold | Mode::HandsFree);
         if code == hotkey {
             return match (down, self.press, mode) {
+                (true, ..) if others => { self.press = Press::Ignored; None }
                 (true, _, Mode::Idle) => { self.press = Press::Held(now); Some(Do::Start) }
-                (true, _, Mode::HandsFree) => { self.press = Press::Ignored; Some(Do::Stop) }
+                (true, _, Mode::HandsFree) => { self.press = Press::Finishing; None }
                 (true, ..) => { self.press = Press::Ignored; None }
                 (false, Press::Held(t), _) if now - t < TAP => { self.press = Press::None; Some(Do::HandsFree) }
-                (false, Press::Held(_), _) => { self.press = Press::None; Some(Do::Stop) }
+                (false, Press::Held(_) | Press::Finishing, _) => { self.press = Press::None; Some(Do::Stop) }
                 (false, Press::Ignored, _) => { self.press = Press::None; None }
                 (false, ..) => None,
             };
@@ -177,15 +186,14 @@ impl Fsm {
         if !down || !live {
             return None;
         }
-        let chord = match self.press {
-            Press::Held(t) => now - t < CHORD && MODIFIERS.iter().any(|m| m.code() == hotkey),
-            _ => false,
-        };
-        if chord || code == KeyCode::KEY_ESC.code() {
-            self.press = if matches!(self.press, Press::Held(_)) { Press::Ignored } else { Press::None };
-            return Some(Do::Cancel);
+        let esc = code == KeyCode::KEY_ESC.code();
+        let shortcut = MODIFIERS.iter().any(|m| m.code() == hotkey);
+        match self.press {
+            Press::Held(_) if esc || shortcut => { self.press = Press::Ignored; Some(Do::Cancel) }
+            Press::Finishing if esc => { self.press = Press::Ignored; Some(Do::Cancel) }
+            Press::Finishing if shortcut => { self.press = Press::Ignored; None } // the dictation goes on
+            _ => esc.then_some(Do::Cancel),
         }
-        None
     }
 }
 
@@ -195,12 +203,14 @@ mod tests {
 
     const K: u16 = 97;
     const C: u16 = 46;
+    const SHIFT: u16 = 54;
 
     /// Plays (ms, code, down) events, with the mode following the actions.
     fn play(events: &[(u64, u16, bool)]) -> Vec<Do> {
-        let (mut f, mut mode, t0, mut out) = (Fsm::default(), Mode::Idle, Instant::now(), vec![]);
+        let (mut f, mut mode, t0, mut out, mut shift) = (Fsm::default(), Mode::Idle, Instant::now(), vec![], false);
         for &(ms, code, down) in events {
-            if let Some(a) = f.step(code, down, K, mode, t0 + Duration::from_millis(ms)) {
+            if code == SHIFT { shift = down }
+            if let Some(a) = f.step(code, down, K, shift, mode, t0 + Duration::from_millis(ms)) {
                 mode = match a { Do::Start => Mode::Hold, Do::HandsFree => Mode::HandsFree, _ => Mode::Idle };
                 out.push(a);
             }
@@ -214,14 +224,28 @@ mod tests {
         assert_eq!(play(&[(0, K, true), (900, K, false)]), [Do::Start, Do::Stop]);
         // tap to start, tap to finish, and again
         assert_eq!(play(&[(0, K, true), (100, K, false), (5000, K, true), (5100, K, false), (6000, K, true), (6100, K, false)]), [Do::Start, Do::HandsFree, Do::Stop, Do::Start, Do::HandsFree]);
-        // Ctrl+C
-        assert_eq!(play(&[(0, K, true), (200, C, true), (260, C, false), (280, K, false)]), [Do::Start, Do::Cancel]);
-        // a key brushed while talking
-        assert_eq!(play(&[(0, K, true), (2000, C, true), (3000, K, false)]), [Do::Start, Do::Stop]);
         assert_eq!(play(&[(0, K, true), (2000, 1, true), (3000, K, false)]), [Do::Start, Do::Cancel]);
         // hands-free: typing goes on, Escape cancels
         assert_eq!(play(&[(0, K, true), (100, K, false), (900, C, true), (1500, 1, true)]), [Do::Start, Do::HandsFree, Do::Cancel]);
         assert_eq!(play(&[(0, C, true), (10, 1, true)]), []);
+    }
+
+    #[test]
+    fn shortcuts() {
+        // Ctrl+C, quick and slow
+        assert_eq!(play(&[(0, K, true), (200, C, true), (260, C, false), (280, K, false)]), [Do::Start, Do::Cancel]);
+        assert_eq!(play(&[(0, K, true), (2000, C, true), (3000, K, false)]), [Do::Start, Do::Cancel]);
+        // Ctrl+Shift+C, and Shift+Ctrl+C, which never starts, even if the C doesn't come
+        assert_eq!(play(&[(0, K, true), (50, SHIFT, true), (100, C, true), (150, C, false), (160, SHIFT, false), (170, K, false)]), [Do::Start, Do::Cancel]);
+        assert_eq!(play(&[(0, SHIFT, true), (50, K, true), (100, C, true), (150, C, false), (160, K, false), (170, SHIFT, false)]), []);
+        assert_eq!(play(&[(0, SHIFT, true), (50, K, true), (100, SHIFT, false), (900, K, false)]), []);
+        // and the key works again after one
+        assert_eq!(play(&[(0, SHIFT, true), (50, K, true), (100, K, false), (110, SHIFT, false), (500, K, true), (600, K, false)]), [Do::Start, Do::HandsFree]);
+        // hands-free goes on through both, until a tap
+        let on = [(0, K, true), (100, K, false), (1000, K, true), (1050, C, true), (1100, C, false), (1150, K, false), (2000, SHIFT, true), (2050, K, true), (2100, C, true), (2150, K, false), (2200, SHIFT, false)];
+        assert_eq!(play(&on), [Do::Start, Do::HandsFree]);
+        assert_eq!(play(&[&on[..], &[(3000, K, true), (3100, K, false)]].concat()), [Do::Start, Do::HandsFree, Do::Stop]);
+        assert_eq!(play(&[(0, K, true), (100, K, false), (1000, K, true), (1050, 1, true), (1100, K, false)]), [Do::Start, Do::HandsFree, Do::Cancel]);
     }
 
     #[test]
