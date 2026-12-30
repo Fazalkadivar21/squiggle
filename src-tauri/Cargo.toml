@@ -1,0 +1,45 @@
+[package]
+name = "squiggle"
+version = "0.1.0"
+description = "Hold a key, speak, and the words land where you're typing. A fork of Handy running tinyasr."
+edition = "2021"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+tauri = { version = "=2.11.5", features = [] }
+tauri-plugin-single-instance = "2.3.2"
+tinyasr = { path = "vendor/tinyasr" }
+# Parakeet, on the CPU; the engine Handy uses
+transcribe-cpp = { version = "=0.6.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = "0.37"
+regex = "1"
+evdev = "0.13.2"
+libc = "0.2"
+log = "0.4"
+env_logger = "0.11"
+# model downloads
+ureq = "2"
+flate2 = "1"
+sha2 = "0.10"
+# the pill is a layer-shell surface
+gtk = "0.18"
+gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
+webkit2gtk-sys = "2.0"
+
+# From Handy: tao with the Wayland client-side-decorations fix (tao #1218).
+[patch.crates-io]
+tao = { git = "https://github.com/cjpais/tao", rev = "0d64c7bd716b7b24e092353c7839a728118927cc" }
+tao-macros = { git = "https://github.com/cjpais/tao", rev = "0d64c7bd716b7b24e092353c7839a728118927cc" }
+
+[profile.dev.package.tinyasr]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
